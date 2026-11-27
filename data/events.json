@@ -1,0 +1,20 @@
+[
+  {
+    "title": "Sport",
+    "description": "Collage camus program fest",
+    "category": "fest",
+    "status": "upcoming",
+    "eventDate": "2026-11-30",
+    "eventTime": "11:50",
+    "venue": "Ground",
+    "coordinatorName": "Vivek Singh",
+    "coordinatorContact": "6389009140",
+    "passRequirements": "Student ID",
+    "additionalInfo": "Roles",
+    "maxParticipants": 2,
+    "allowRemote": false,
+    "createdByAdminEmail": "golu@ashoka.com",
+    "id": "event_1795578877594_5kabt",
+    "createdAt": 1795578877594
+  }
+]

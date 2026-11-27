@@ -1,7 +1,6 @@
 import type { NextConfig } from 'next';
 const nextConfig: NextConfig = {
-  output: 'export',
-  basePath: '/lost-and-found-hub',
+
   images: {
     unoptimized: true,
     remotePatterns: [

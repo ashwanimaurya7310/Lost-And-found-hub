@@ -23,6 +23,7 @@ import {
   Search,
   Package,
   IdCard,
+  Trophy,
 } from 'lucide-react';
 
 import { Logo } from './logo';
@@ -86,6 +87,13 @@ export function Header() {
               >
                 <Package className="w-3.5 h-3.5 text-emerald-400" />
                 <span>Found Items</span>
+              </Link>
+              <Link
+                href="/events"
+                className="text-slate-300 hover:text-white px-3 py-1.5 rounded-md hover:bg-slate-800/60 transition-colors inline-flex items-center gap-1.5"
+              >
+                <Trophy className="w-3.5 h-3.5 text-amber-400" />
+                <span>Events</span>
               </Link>
             </nav>
           )}

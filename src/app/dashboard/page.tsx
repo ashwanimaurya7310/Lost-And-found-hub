@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useItems, authStore } from '@/lib/items-store';
+import { useEventsStore } from '@/lib/events-store';
 import type { Item } from '@/lib/types';
 import {
   Card,
@@ -53,6 +54,9 @@ import {
   Calendar,
   Tag,
   FileText,
+  Trophy,
+  Ticket,
+  Wifi,
 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 
@@ -65,6 +69,12 @@ export default function UserDashboard() {
     currentUser,
     isLoaded,
   } = useItems();
+
+  const { applications: allEventApps } = useEventsStore();
+
+  const myEventApps = currentUser
+    ? allEventApps.filter((a) => a.studentEmail === currentUser.email)
+    : [];
 
   const router = useRouter();
   const { toast } = useToast();
@@ -235,16 +245,36 @@ export default function UserDashboard() {
             <p className="text-xs text-muted-foreground mt-1">Ownership claims submitted</p>
           </CardContent>
         </Card>
+
+        {/* Event Applications Count */}
+        <Card className="border border-amber-500/20 shadow-sm hover:shadow-md transition-shadow">
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-semibold text-amber-700">
+              Event Apps
+            </CardTitle>
+            <Trophy className="h-4 w-4 text-amber-600" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-3xl font-extrabold text-amber-600">
+              {myEventApps.length}
+            </div>
+            <p className="text-xs text-muted-foreground mt-1">Events applied / registered</p>
+          </CardContent>
+        </Card>
       </div>
 
-      {/* Tabs for My Reports & My Claims */}
+      {/* Tabs for My Reports, My Claims & My Events */}
       <Tabs defaultValue="reports" className="space-y-4">
-        <TabsList className="grid w-full grid-cols-2 max-w-sm">
+        <TabsList className="grid w-full grid-cols-3 max-w-lg">
           <TabsTrigger value="reports">
-            My Reported Items ({myItems.length})
+            My Items ({myItems.length})
           </TabsTrigger>
           <TabsTrigger value="claims">
             My Claims ({myClaims.length})
+          </TabsTrigger>
+          <TabsTrigger value="events" className="flex items-center gap-1">
+            <Trophy className="w-3.5 h-3.5" />
+            Events ({myEventApps.length})
           </TabsTrigger>
         </TabsList>
 
@@ -501,6 +531,110 @@ export default function UserDashboard() {
                       ))}
                     </TableBody>
                   </Table>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* TAB 3: My Event Applications */}
+        <TabsContent value="events" className="space-y-4">
+          <Card>
+            <CardHeader className="pb-3">
+              <div className="flex items-center justify-between flex-wrap gap-3">
+                <div>
+                  <CardTitle className="text-lg font-bold flex items-center gap-2">
+                    <Trophy className="w-5 h-5 text-amber-600" />
+                    My Event Applications
+                  </CardTitle>
+                  <CardDescription>
+                    Track the status of your sports and event registrations. Faculty coordinators will approve or reject your application.
+                  </CardDescription>
+                </div>
+                <Button asChild size="sm" variant="outline">
+                  <Link href="/events">
+                    <Trophy className="w-3.5 h-3.5 mr-1.5 text-amber-600" />
+                    Browse Events
+                  </Link>
+                </Button>
+              </div>
+            </CardHeader>
+            <CardContent>
+              {myEventApps.length === 0 ? (
+                <div className="text-center py-16 border rounded-xl border-dashed bg-muted/20 space-y-3">
+                  <div className="w-12 h-12 rounded-full bg-amber-500/10 flex items-center justify-center mx-auto">
+                    <Trophy className="w-6 h-6 text-amber-600" />
+                  </div>
+                  <h3 className="font-semibold text-base">No Event Applications Yet</h3>
+                  <p className="text-xs text-muted-foreground max-w-sm mx-auto">
+                    You haven&apos;t applied for any campus events. Browse upcoming sports tournaments, cultural fests, and academic competitions.
+                  </p>
+                  <Button asChild size="sm" className="mt-2">
+                    <Link href="/events">Browse Campus Events</Link>
+                  </Button>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {myEventApps.map((app) => (
+                    <div
+                      key={app.id}
+                      className={`rounded-xl border p-4 space-y-2 ${
+                        app.status === 'approved'
+                          ? 'border-emerald-500/30 bg-emerald-500/5'
+                          : app.status === 'rejected'
+                          ? 'border-red-500/30 bg-red-500/5'
+                          : 'border-amber-500/30 bg-amber-500/5'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-3 flex-wrap">
+                        <div className="space-y-1 flex-1 min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <Badge
+                              className={`text-xs font-semibold capitalize ${
+                                app.status === 'approved'
+                                  ? 'bg-emerald-500/15 text-emerald-700 border-emerald-500/30'
+                                  : app.status === 'rejected'
+                                  ? 'bg-red-500/15 text-red-700 border-red-500/30'
+                                  : 'bg-amber-500/15 text-amber-700 border-amber-500/30'
+                              }`}
+                              variant="outline"
+                            >
+                              {app.status === 'approved' ? '✅ Approved' : app.status === 'rejected' ? '❌ Rejected' : '⏳ Pending'}
+                            </Badge>
+                            <Badge variant="outline" className="text-xs">
+                              {app.participationType === 'remote' ? <><Wifi className="w-2.5 h-2.5 inline mr-1" />Remote</> : '🏟️ Physical'}
+                            </Badge>
+                          </div>
+                          <p className="font-semibold text-sm">{app.eventId}</p>
+                          <p className="text-xs text-muted-foreground line-clamp-2">{app.statement}</p>
+                        </div>
+                        <div className="text-right shrink-0 space-y-1">
+                          <p className="text-xs text-muted-foreground">
+                            Applied {new Date(app.appliedAt).toLocaleDateString('en-IN')}
+                          </p>
+                          {app.performanceProofName && (
+                            <div className="flex items-center gap-1 text-xs text-primary">
+                              <FileText className="w-3 h-3" />
+                              {app.performanceProofName}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                      {app.adminFeedback && (
+                        <div className="text-xs rounded-lg bg-background border border-border p-2 italic text-muted-foreground">
+                          <span className="font-semibold not-italic text-foreground">Faculty note: </span>
+                          &quot;{app.adminFeedback}&quot;
+                        </div>
+                      )}
+                      <div className="pt-1">
+                        <Button asChild size="sm" variant="outline" className="h-7 text-xs">
+                          <Link href="/events">
+                            View Event <ArrowRight className="w-3 h-3 ml-1" />
+                          </Link>
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
                 </div>
               )}
             </CardContent>

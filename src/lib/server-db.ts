@@ -1,11 +1,19 @@
 import fs from 'fs';
 import path from 'path';
+import { createHash } from 'crypto';
 import type { Item, Claim, StudentRecord } from './types';
+import type {
+  ApplicationStatus,
+  CampusEvent,
+  EventApplication,
+} from './events-store';
 
 const DATA_DIR = path.join(process.cwd(), 'data');
 const ITEMS_FILE = path.join(DATA_DIR, 'items.json');
 const CLAIMS_FILE = path.join(DATA_DIR, 'claims.json');
 const STUDENTS_FILE = path.join(DATA_DIR, 'students.json');
+const EVENTS_FILE = path.join(DATA_DIR, 'events.json');
+const EVENT_APPLICATIONS_FILE = path.join(DATA_DIR, 'event-applications.json');
 
 const initialDefaultStudents: StudentRecord[] = [
   {
@@ -35,10 +43,134 @@ function ensureDirectoryAndFiles() {
   if (!fs.existsSync(STUDENTS_FILE)) {
     fs.writeFileSync(STUDENTS_FILE, JSON.stringify(initialDefaultStudents, null, 2), 'utf-8');
   }
+
+  if (!fs.existsSync(EVENTS_FILE)) {
+    fs.writeFileSync(EVENTS_FILE, JSON.stringify([], null, 2), 'utf-8');
+  }
+
+  if (!fs.existsSync(EVENT_APPLICATIONS_FILE)) {
+    fs.writeFileSync(EVENT_APPLICATIONS_FILE, JSON.stringify([], null, 2), 'utf-8');
+  }
 }
 
 // Server Database Helpers
 export const serverDb = {
+  getEvents(): CampusEvent[] {
+    ensureDirectoryAndFiles();
+    return JSON.parse(fs.readFileSync(EVENTS_FILE, 'utf-8')) as CampusEvent[];
+  },
+
+  addEvent(event: Omit<CampusEvent, 'id' | 'createdAt'>): CampusEvent {
+    const created: CampusEvent = {
+      ...event,
+      id: `event_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+      createdAt: Date.now(),
+    };
+    const events = this.getEvents();
+    fs.writeFileSync(EVENTS_FILE, JSON.stringify([created, ...events], null, 2), 'utf-8');
+    return created;
+  },
+
+  updateEvent(
+    id: string,
+    updates: Partial<Omit<CampusEvent, 'id' | 'createdAt' | 'createdByAdminEmail'>>
+  ): CampusEvent | null {
+    const events = this.getEvents();
+    const index = events.findIndex((event) => event.id === id);
+    if (index === -1) return null;
+
+    events[index] = { ...events[index], ...updates };
+    fs.writeFileSync(EVENTS_FILE, JSON.stringify(events, null, 2), 'utf-8');
+    return events[index];
+  },
+
+  deleteEvent(id: string): boolean {
+    const events = this.getEvents();
+    const remaining = events.filter((event) => event.id !== id);
+    if (remaining.length === events.length) return false;
+
+    const applications = this.getEventApplications().filter(
+      (application) => application.eventId !== id
+    );
+    fs.writeFileSync(EVENTS_FILE, JSON.stringify(remaining, null, 2), 'utf-8');
+    fs.writeFileSync(
+      EVENT_APPLICATIONS_FILE,
+      JSON.stringify(applications, null, 2),
+      'utf-8'
+    );
+    return true;
+  },
+
+  getEventApplications(): EventApplication[] {
+    ensureDirectoryAndFiles();
+    return JSON.parse(
+      fs.readFileSync(EVENT_APPLICATIONS_FILE, 'utf-8')
+    ) as EventApplication[];
+  },
+
+  addEventApplication(
+    application: Omit<EventApplication, 'id' | 'appliedAt' | 'status'>
+  ): EventApplication {
+    const event = this.getEvents().find((candidate) => candidate.id === application.eventId);
+    if (!event) throw new Error('This event is no longer available.');
+    if (event.status !== 'upcoming' && event.status !== 'ongoing') {
+      throw new Error('Applications for this event are closed.');
+    }
+    if (application.participationType === 'remote' && !event.allowRemote) {
+      throw new Error('Remote participation is not available for this event.');
+    }
+
+    const applications = this.getEventApplications();
+    const normalizedEmail = application.studentEmail.trim().toLowerCase();
+    if (
+      applications.some(
+        (existing) =>
+          existing.eventId === application.eventId &&
+          existing.studentEmail.trim().toLowerCase() === normalizedEmail
+      )
+    ) {
+      throw new Error('You have already applied to this event.');
+    }
+
+    const id = createHash('sha256')
+      .update(`${application.eventId}\0${normalizedEmail}`)
+      .digest('hex');
+    const created: EventApplication = {
+      ...application,
+      id,
+      status: 'pending',
+      appliedAt: new Date().toISOString(),
+    };
+    fs.writeFileSync(
+      EVENT_APPLICATIONS_FILE,
+      JSON.stringify([created, ...applications], null, 2),
+      'utf-8'
+    );
+    return created;
+  },
+
+  updateEventApplication(
+    id: string,
+    status: ApplicationStatus,
+    adminFeedback?: string
+  ): EventApplication | null {
+    const applications = this.getEventApplications();
+    const index = applications.findIndex((application) => application.id === id);
+    if (index === -1) return null;
+
+    applications[index] = {
+      ...applications[index],
+      status,
+      ...(adminFeedback ? { adminFeedback } : { adminFeedback: '' }),
+    };
+    fs.writeFileSync(
+      EVENT_APPLICATIONS_FILE,
+      JSON.stringify(applications, null, 2),
+      'utf-8'
+    );
+    return applications[index];
+  },
+
   getItems(): Item[] {
     try {
       ensureDirectoryAndFiles();

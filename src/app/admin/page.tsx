@@ -63,8 +63,23 @@ import {
   AlertTriangle,
   FileText,
   RefreshCw,
+  Trophy,
+  Bell,
+  ClipboardList,
+  Pencil,
+  CheckCircle2,
+  XCircle,
+  Users,
 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
+import {
+  useEventsStore,
+  type CampusEvent,
+  type EventCategory,
+  type EventStatus,
+  type EventApplication,
+} from '@/lib/events-store';
+import { Input } from '@/components/ui/input';
 
 export default function AdminDashboard() {
   const {
@@ -83,6 +98,40 @@ export default function AdminDashboard() {
   const [previewOpen, setPreviewOpen] = useState(false);
   const { toast } = useToast();
   const router = useRouter();
+
+  // ─── Events store ───
+  const {
+    events,
+    applications,
+    loadError: eventsLoadError,
+    refresh: refreshEvents,
+    addEvent,
+    updateEvent,
+    deleteEvent,
+    updateApplicationStatus,
+  } = useEventsStore();
+
+  // ─── Event management state ───
+  const [showEventForm, setShowEventForm] = useState(false);
+  const [eventFormData, setEventFormData] = useState({
+    title: '',
+    description: '',
+    category: 'sports' as EventCategory,
+    status: 'upcoming' as EventStatus,
+    eventDate: '',
+    eventTime: '',
+    venue: '',
+    coordinatorName: '',
+    coordinatorContact: '',
+    passRequirements: '',
+    additionalInfo: '',
+    maxParticipants: 0,
+    allowRemote: false,
+  });
+  const [editingEventId, setEditingEventId] = useState<string | null>(null);
+  const [expandedEventId, setExpandedEventId] = useState<string | null>(null);
+  const [appFeedback, setAppFeedback] = useState<Record<string, string>>({});
+
 
   // Protect Admin Dashboard: If not authenticated as admin, redirect to admin login
   useEffect(() => {
@@ -177,6 +226,84 @@ export default function AdminDashboard() {
   const openPreview = (item: Item) => {
     setSelectedItem(item);
     setPreviewOpen(true);
+  };
+
+  // ─── Event form helpers ───
+  const resetEventForm = () => {
+    setEventFormData({
+      title: '', description: '', category: 'sports', status: 'upcoming',
+      eventDate: '', eventTime: '', venue: '', coordinatorName: '',
+      coordinatorContact: '', passRequirements: '', additionalInfo: '',
+      maxParticipants: 0, allowRemote: false,
+    });
+    setEditingEventId(null);
+  };
+
+  const handleEventFormSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!eventFormData.title.trim() || !eventFormData.eventDate || !eventFormData.venue.trim()) {
+      toast({ title: 'Missing fields', description: 'Title, date and venue are required.', variant: 'destructive' });
+      return;
+    }
+    try {
+      if (editingEventId) {
+        await updateEvent(editingEventId, eventFormData);
+        toast({ title: '✅ Event Updated', description: `"${eventFormData.title}" has been updated and students will see the changes.` });
+      } else {
+        await addEvent({ ...eventFormData, createdByAdminEmail: adminUser?.email || 'admin' });
+        toast({ title: '🎉 Event Announced!', description: `"${eventFormData.title}" is now live and visible to all students.` });
+      }
+      resetEventForm();
+      setShowEventForm(false);
+    } catch (error) {
+      toast({
+        title: 'Event update failed',
+        description: error instanceof Error ? error.message : 'Please try again.',
+        variant: 'destructive',
+      });
+    }
+  };
+
+  const handleEditEvent = (ev: CampusEvent) => {
+    setEventFormData({
+      title: ev.title, description: ev.description, category: ev.category,
+      status: ev.status, eventDate: ev.eventDate, eventTime: ev.eventTime,
+      venue: ev.venue, coordinatorName: ev.coordinatorName,
+      coordinatorContact: ev.coordinatorContact, passRequirements: ev.passRequirements,
+      additionalInfo: ev.additionalInfo, maxParticipants: ev.maxParticipants,
+      allowRemote: ev.allowRemote,
+    });
+    setEditingEventId(ev.id);
+    setShowEventForm(true);
+  };
+
+  const handleDeleteEvent = async (ev: CampusEvent) => {
+    if (!confirm(`Delete "${ev.title}"? This will also remove all applications and Q&A for this event.`)) return;
+    try {
+      await deleteEvent(ev.id);
+      toast({ title: 'Event Deleted', description: `"${ev.title}" was removed.`, variant: 'destructive' });
+    } catch (error) {
+      toast({
+        title: 'Delete failed',
+        description: error instanceof Error ? error.message : 'Please try again.',
+        variant: 'destructive',
+      });
+    }
+  };
+
+  const handleAppAction = async (appId: string, status: 'approved' | 'rejected') => {
+    const feedback = appFeedback[appId] || undefined;
+    try {
+      await updateApplicationStatus(appId, status, feedback);
+      setAppFeedback((prev) => { const n = { ...prev }; delete n[appId]; return n; });
+      toast({ title: status === 'approved' ? '✅ Application Approved' : '❌ Application Rejected', description: 'Feedback sent to the student.' });
+    } catch (error) {
+      toast({
+        title: 'Application update failed',
+        description: error instanceof Error ? error.message : 'Please try again.',
+        variant: 'destructive',
+      });
+    }
   };
 
   if (!isLoaded || !adminUser || adminUser.role !== 'admin') {
@@ -330,7 +457,7 @@ export default function AdminDashboard() {
 
       {/* Main Tabs for Moderation */}
       <Tabs defaultValue="pending" className="space-y-4">
-        <TabsList className="grid w-full grid-cols-4 max-w-xl">
+        <TabsList className="grid w-full grid-cols-5 max-w-2xl">
           <TabsTrigger value="pending" className="relative">
             Pending Review
             {pendingApprovals.length > 0 && (
@@ -342,7 +469,17 @@ export default function AdminDashboard() {
           <TabsTrigger value="all">All Items ({items.length})</TabsTrigger>
           <TabsTrigger value="claims">Claims ({claims.length})</TabsTrigger>
           <TabsTrigger value="analytics">Analytics</TabsTrigger>
+          <TabsTrigger value="events" className="relative">
+            <Trophy className="w-3.5 h-3.5 mr-1" />
+            Events
+            {events.filter((e) => e.status === 'upcoming' || e.status === 'ongoing').length > 0 && (
+              <span className="ml-1 px-1.5 rounded-full text-[10px] bg-indigo-500 text-white font-bold">
+                {events.filter((e) => e.status === 'upcoming' || e.status === 'ongoing').length}
+              </span>
+            )}
+          </TabsTrigger>
         </TabsList>
+
 
         {/* TAB 1: PENDING APPROVALS */}
         <TabsContent value="pending" className="space-y-4">
@@ -764,6 +901,343 @@ export default function AdminDashboard() {
               </ResponsiveContainer>
             </CardContent>
           </Card>
+        </TabsContent>
+
+        <TabsContent value="events" className="space-y-4">
+          {eventsLoadError && (
+            <Card className="border-destructive/40">
+              <CardContent className="flex items-center justify-between gap-4 py-4">
+                <p className="text-sm text-destructive">{eventsLoadError}</p>
+                <Button variant="outline" size="sm" onClick={() => void refreshEvents().catch((error) => console.error('Failed to reload events:', error))}>
+                  Retry
+                </Button>
+              </CardContent>
+            </Card>
+          )}
+
+          <Card>
+            <CardHeader className="flex flex-row items-start justify-between gap-4">
+              <div>
+                <CardTitle className="flex items-center gap-2">
+                  <Trophy className="h-5 w-5 text-primary" />
+                  Campus event updates
+                </CardTitle>
+                <CardDescription className="mt-1">
+                  Post an event or sports update to make it visible to students. Participation forms are available only for posted updates.
+                </CardDescription>
+              </div>
+              {!showEventForm && (
+                <Button
+                  onClick={() => {
+                    resetEventForm();
+                    setShowEventForm(true);
+                  }}
+                  className="shrink-0"
+                >
+                  <PlusCircle className="mr-2 h-4 w-4" />
+                  Post an update
+                </Button>
+              )}
+            </CardHeader>
+            {showEventForm && (
+              <CardContent>
+                <form onSubmit={handleEventFormSubmit} className="space-y-5 border-t pt-5">
+                  <div className="grid gap-4 md:grid-cols-2">
+                    <label className="space-y-1.5 text-sm font-medium">
+                      Update title *
+                      <Input
+                        required
+                        value={eventFormData.title}
+                        onChange={(e) => setEventFormData({ ...eventFormData, title: e.target.value })}
+                        placeholder="e.g. Inter-college football tournament"
+                      />
+                    </label>
+                    <label className="space-y-1.5 text-sm font-medium">
+                      Category
+                      <select
+                        value={eventFormData.category}
+                        onChange={(e) => setEventFormData({ ...eventFormData, category: e.target.value as EventCategory })}
+                        className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                      >
+                        <option value="sports">Sports / Game</option>
+                        <option value="cultural">Cultural</option>
+                        <option value="academic">Academic</option>
+                        <option value="workshop">Workshop</option>
+                        <option value="fest">Fest</option>
+                        <option value="other">Other</option>
+                      </select>
+                    </label>
+                    <label className="space-y-1.5 text-sm font-medium">
+                      Date *
+                      <Input
+                        required
+                        type="date"
+                        value={eventFormData.eventDate}
+                        onChange={(e) => setEventFormData({ ...eventFormData, eventDate: e.target.value })}
+                      />
+                    </label>
+                    <label className="space-y-1.5 text-sm font-medium">
+                      Time
+                      <Input
+                        value={eventFormData.eventTime}
+                        onChange={(e) => setEventFormData({ ...eventFormData, eventTime: e.target.value })}
+                        placeholder="e.g. 10:00 AM – 4:00 PM"
+                      />
+                    </label>
+                    <label className="space-y-1.5 text-sm font-medium">
+                      Venue *
+                      <Input
+                        required
+                        value={eventFormData.venue}
+                        onChange={(e) => setEventFormData({ ...eventFormData, venue: e.target.value })}
+                        placeholder="Location or online meeting details"
+                      />
+                    </label>
+                    <label className="space-y-1.5 text-sm font-medium">
+                      Announcement status
+                      <select
+                        value={eventFormData.status}
+                        onChange={(e) => setEventFormData({ ...eventFormData, status: e.target.value as EventStatus })}
+                        className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                      >
+                        <option value="upcoming">Upcoming - open for participation</option>
+                        <option value="ongoing">Ongoing - open for participation</option>
+                        <option value="completed">Completed - closed</option>
+                        <option value="cancelled">Cancelled - closed</option>
+                      </select>
+                    </label>
+                    <label className="space-y-1.5 text-sm font-medium">
+                      Faculty coordinator
+                      <Input
+                        value={eventFormData.coordinatorName}
+                        onChange={(e) => setEventFormData({ ...eventFormData, coordinatorName: e.target.value })}
+                        placeholder="Coordinator name"
+                      />
+                    </label>
+                    <label className="space-y-1.5 text-sm font-medium">
+                      Coordinator contact
+                      <Input
+                        value={eventFormData.coordinatorContact}
+                        onChange={(e) => setEventFormData({ ...eventFormData, coordinatorContact: e.target.value })}
+                        placeholder="Email or phone"
+                      />
+                    </label>
+                  </div>
+
+                  <label className="block space-y-1.5 text-sm font-medium">
+                    Details
+                    <textarea
+                      value={eventFormData.description}
+                      onChange={(e) => setEventFormData({ ...eventFormData, description: e.target.value })}
+                      className="min-h-24 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                      placeholder="Tell students about the game or event and how they can take part."
+                    />
+                  </label>
+
+                  <div className="grid gap-4 md:grid-cols-2">
+                    <label className="space-y-1.5 text-sm font-medium">
+                      Participation requirements
+                      <textarea
+                        value={eventFormData.passRequirements}
+                        onChange={(e) => setEventFormData({ ...eventFormData, passRequirements: e.target.value })}
+                        className="min-h-20 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                        placeholder="What should students bring or submit?"
+                      />
+                    </label>
+                    <label className="space-y-1.5 text-sm font-medium">
+                      Additional information
+                      <textarea
+                        value={eventFormData.additionalInfo}
+                        onChange={(e) => setEventFormData({ ...eventFormData, additionalInfo: e.target.value })}
+                        className="min-h-20 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                        placeholder="Eligibility, rules, prizes, or other details"
+                      />
+                    </label>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-6">
+                    <label className="flex items-center gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={eventFormData.allowRemote}
+                        onChange={(e) => setEventFormData({ ...eventFormData, allowRemote: e.target.checked })}
+                        className="h-4 w-4 accent-primary"
+                      />
+                      Allow remote participation
+                    </label>
+                    <label className="flex items-center gap-2 text-sm">
+                      Participant limit
+                      <Input
+                        type="number"
+                        min="0"
+                        value={eventFormData.maxParticipants}
+                        onChange={(e) => setEventFormData({ ...eventFormData, maxParticipants: Number(e.target.value) || 0 })}
+                        className="w-24"
+                      />
+                      <span className="text-xs text-muted-foreground">0 = no limit</span>
+                    </label>
+                  </div>
+
+                  <div className="flex justify-end gap-2 border-t pt-4">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => {
+                        resetEventForm();
+                        setShowEventForm(false);
+                      }}
+                    >
+                      Cancel
+                    </Button>
+                    <Button type="submit">
+                      <Bell className="mr-2 h-4 w-4" />
+                      {editingEventId ? 'Save update' : 'Post update'}
+                    </Button>
+                  </div>
+                </form>
+              </CardContent>
+            )}
+          </Card>
+
+          {events.length === 0 ? (
+            <Card>
+              <CardContent className="py-12 text-center">
+                <Bell className="mx-auto mb-3 h-10 w-10 text-muted-foreground/60" />
+                <h3 className="font-semibold">No event updates posted</h3>
+                <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">
+                  Students will not see participation options until you post an event or game update.
+                </p>
+              </CardContent>
+            </Card>
+          ) : (
+            <div className="space-y-4">
+              {events.map((event) => {
+                const eventApplications = applications.filter((app) => app.eventId === event.id);
+                const isExpanded = expandedEventId === event.id;
+                return (
+                  <Card key={event.id}>
+                    <CardHeader className="space-y-3">
+                      <div className="flex flex-wrap items-start justify-between gap-4">
+                        <div className="space-y-2">
+                          <CardTitle>{event.title}</CardTitle>
+                          <div className="flex flex-wrap gap-2">
+                            <Badge variant="outline" className="capitalize">{event.category}</Badge>
+                            <Badge variant={event.status === 'cancelled' ? 'destructive' : 'secondary'} className="capitalize">
+                              {event.status}
+                            </Badge>
+                            <Badge variant="outline">
+                              <Users className="mr-1 h-3 w-3" />
+                              {eventApplications.length} application{eventApplications.length === 1 ? '' : 's'}
+                            </Badge>
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          <Button variant="outline" size="sm" onClick={() => handleEditEvent(event)}>
+                            <Pencil className="mr-1.5 h-3.5 w-3.5" />
+                            Edit
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setExpandedEventId(isExpanded ? null : event.id)}
+                          >
+                            <ClipboardList className="mr-1.5 h-3.5 w-3.5" />
+                            {isExpanded ? 'Hide applications' : 'View applications'}
+                          </Button>
+                          <Button variant="destructive" size="sm" onClick={() => void handleDeleteEvent(event)}>
+                            <Trash2 className="mr-1.5 h-3.5 w-3.5" />
+                            Delete
+                          </Button>
+                        </div>
+                      </div>
+                      <CardDescription>
+                        {event.eventDate}{event.eventTime ? ` · ${event.eventTime}` : ''} · {event.venue}
+                      </CardDescription>
+                      {event.description && <p className="text-sm text-muted-foreground">{event.description}</p>}
+                    </CardHeader>
+                    {isExpanded && (
+                      <CardContent className="border-t pt-4">
+                        {eventApplications.length === 0 ? (
+                          <p className="py-5 text-center text-sm text-muted-foreground">
+                            No students have applied to participate yet.
+                          </p>
+                        ) : (
+                          <div className="space-y-3">
+                            {eventApplications.map((application) => (
+                              <div key={application.id} className="rounded-lg border p-4">
+                                <div className="flex flex-wrap items-start justify-between gap-3">
+                                  <div>
+                                    <p className="font-semibold">{application.studentName}</p>
+                                    <p className="text-xs text-muted-foreground">
+                                      {application.studentEmail} · {application.studentId || 'No student ID'}
+                                    </p>
+                                    <p className="mt-1 text-xs text-muted-foreground">
+                                      {application.participationType === 'remote' ? 'Remote participation' : 'In-person participation'}
+                                      {application.phone ? ` · ${application.phone}` : ''}
+                                    </p>
+                                  </div>
+                                  <Badge
+                                    variant={
+                                      application.status === 'approved'
+                                        ? 'default'
+                                        : application.status === 'rejected'
+                                        ? 'destructive'
+                                        : 'outline'
+                                    }
+                                    className="capitalize"
+                                  >
+                                    {application.status}
+                                  </Badge>
+                                </div>
+                                <p className="mt-3 whitespace-pre-wrap text-sm">{application.statement}</p>
+                                {application.performanceProofName && (
+                                  <a
+                                    href={application.performanceProofUrl}
+                                    download={application.performanceProofName}
+                                    className="mt-2 inline-flex items-center gap-1 text-xs text-primary underline"
+                                  >
+                                    <FileText className="h-3.5 w-3.5" />
+                                    {application.performanceProofName}
+                                  </a>
+                                )}
+                                {application.adminFeedback && (
+                                  <p className="mt-2 text-xs text-muted-foreground">
+                                    Previous feedback: {application.adminFeedback}
+                                  </p>
+                                )}
+                                {application.status === 'pending' && (
+                                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                                    <Input
+                                      value={appFeedback[application.id] || ''}
+                                      onChange={(e) => setAppFeedback({ ...appFeedback, [application.id]: e.target.value })}
+                                      placeholder="Optional feedback for the student"
+                                      className="min-w-52 flex-1"
+                                    />
+                                    <Button size="sm" onClick={() => void handleAppAction(application.id, 'approved')}>
+                                      <CheckCircle2 className="mr-1.5 h-4 w-4" />
+                                      Approve
+                                    </Button>
+                                    <Button
+                                      size="sm"
+                                      variant="destructive"
+                                      onClick={() => void handleAppAction(application.id, 'rejected')}
+                                    >
+                                      <XCircle className="mr-1.5 h-4 w-4" />
+                                      Reject
+                                    </Button>
+                                  </div>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </CardContent>
+                    )}
+                  </Card>
+                );
+              })}
+            </div>
+          )}
         </TabsContent>
       </Tabs>
 
