@@ -1,1 +1,15 @@
-[]
+[
+  {
+    "eventId": "event_1795578877594_5kabt",
+    "studentEmail": "ashwanimaurya7310@gmail.com",
+    "studentName": "Ashwani Maurya",
+    "studentId": "5350023",
+    "phone": "7310314041",
+    "participationType": "physical",
+    "statement": "I am Ashwani Maurya I am Partysioet this program",
+    "id": "5edd55674832413625ac367461670b5891693f9f3f49b2d10af6bb1751bcf780",
+    "status": "approved",
+    "appliedAt": "2026-11-25T04:51:17.219Z",
+    "adminFeedback": ""
+  }
+]
