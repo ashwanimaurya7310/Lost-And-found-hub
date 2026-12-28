@@ -9,7 +9,7 @@ export async function getFirestoreItems(): Promise<Item[]> {
         .orderBy('createdAt', 'desc')
         .get();
 
-    return snapshot.docs.map((doc) => doc.data() as Item);
+    return snapshot.docs.map((doc: any) => doc.data() as Item);
 }
 
 export async function addFirestoreItem(item: Item): Promise<Item> {
