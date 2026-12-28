@@ -9,8 +9,13 @@ import {
   type CampusEvent,
   type EventCategory,
   type EventApplication,
+  type PaymentMethod,
   type QAMessage,
 } from '@/lib/events-store';
+import {
+  EventPaymentStep,
+  PAYMENT_METHOD_LABELS,
+} from '@/components/event-payment-panel';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -52,6 +57,8 @@ import {
   Sparkles,
   Bell,
   ClipboardList,
+  IndianRupee,
+  CreditCard,
 } from 'lucide-react';
 
 // ─────────────── helpers ───────────────────────────────────────────────────
@@ -124,12 +131,16 @@ function ApplyDialog({
   onApply,
   onClose,
 }: ApplyDialogProps) {
+  const [step, setStep] = useState<'form' | 'payment'>('form');
   const [participationType, setParticipationType] = useState<'physical' | 'remote'>('physical');
   const [statement, setStatement] = useState('');
   const [proofFile, setProofFile] = useState<File | null>(null);
   const [proofPreview, setProofPreview] = useState('');
   const [loading, setLoading] = useState(false);
   const { toast } = useToast();
+
+  const entryFee = typeof event.entryFee === 'number' && event.entryFee > 0 ? event.entryFee : 0;
+  const hasFee = entryFee > 0;
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -148,26 +159,27 @@ function ApplyDialog({
     }
   };
 
-  const handleSubmit = async () => {
-    if (!statement.trim()) {
-      toast({ title: 'Statement required', description: 'Please write a short statement.', variant: 'destructive' });
-      return;
-    }
+  const encodePerformanceProof = async () => {
+    if (!proofFile) return { proofUrl: '', proofName: '' };
+    const reader = new FileReader();
+    const proofUrl = await new Promise<string>((res) => {
+      reader.onload = (ev) => res(ev.target?.result as string);
+      reader.readAsDataURL(proofFile);
+    });
+    return { proofUrl, proofName: proofFile.name };
+  };
+
+  const submitApplication = async (payment?: {
+    paymentMethod: PaymentMethod;
+    paymentAmount: number;
+    paymentReference: string;
+    paymentProofUrl?: string;
+    paymentProofName?: string;
+  }) => {
     setLoading(true);
-
-    let proofUrl = '';
-    let proofName = '';
-    if (proofFile) {
-      // Encode file as base64 for local storage demo
-      const reader = new FileReader();
-      proofUrl = await new Promise<string>((res) => {
-        reader.onload = (ev) => res(ev.target?.result as string);
-        reader.readAsDataURL(proofFile);
-      });
-      proofName = proofFile.name;
-    }
-
     try {
+      const { proofUrl, proofName } = await encodePerformanceProof();
+
       await onApply({
         eventId: event.id,
         studentEmail,
@@ -178,11 +190,22 @@ function ApplyDialog({
         statement: statement.trim(),
         performanceProofUrl: proofUrl || undefined,
         performanceProofName: proofName || undefined,
+        ...(payment
+          ? {
+              paymentMethod: payment.paymentMethod,
+              paymentAmount: payment.paymentAmount,
+              paymentReference: payment.paymentReference,
+              paymentProofUrl: payment.paymentProofUrl,
+              paymentProofName: payment.paymentProofName,
+            }
+          : {}),
       });
 
       toast({
-        title: '✅ Application Submitted!',
-        description: `Your application for "${event.title}" has been submitted. The faculty coordinator will review it shortly.`,
+        title: payment ? '✅ Payment & Application Submitted!' : '✅ Application Submitted!',
+        description: payment
+          ? `Your ₹${payment.paymentAmount} payment (Ref: ${payment.paymentReference}) and registration for "${event.title}" have been received.`
+          : `Your application for "${event.title}" has been submitted. The faculty coordinator will review it shortly.`,
       });
       onClose();
     } catch (error) {
@@ -196,16 +219,55 @@ function ApplyDialog({
     }
   };
 
+  const handleFormContinue = async () => {
+    if (!statement.trim()) {
+      toast({ title: 'Statement required', description: 'Please write a short statement.', variant: 'destructive' });
+      return;
+    }
+    if (hasFee) {
+      setStep('payment');
+      return;
+    }
+    await submitApplication();
+  };
+
+  if (step === 'payment' && hasFee) {
+    return (
+      <EventPaymentStep
+        event={event}
+        studentName={studentName}
+        studentId={studentId}
+        submitting={loading}
+        onBack={() => setStep('form')}
+        onConfirmPayment={submitApplication}
+      />
+    );
+  }
+
   return (
     <div className="space-y-5">
-      {/* Event pass requirements box */}
-      <div className="rounded-xl border border-amber-500/30 bg-amber-500/8 p-4 space-y-1">
-        <div className="flex items-center gap-2 text-amber-700 font-semibold text-sm">
-          <Ticket className="w-4 h-4" />
-          Pass Requirements
+      {hasFee && (
+        <div className="flex items-center justify-between rounded-xl border border-emerald-500/30 bg-emerald-500/8 px-3.5 py-2.5 text-xs">
+          <span className="font-semibold text-emerald-800 flex items-center gap-1.5">
+            <IndianRupee className="w-3.5 h-3.5" />
+            Participation Fee: ₹{entryFee}
+          </span>
+          <Badge variant="outline" className="text-[11px] bg-background">
+            Step 1 of 2 · Fill Form
+          </Badge>
         </div>
-        <p className="text-xs text-amber-800/80 leading-relaxed">{event.passRequirements}</p>
-      </div>
+      )}
+
+      {/* Event pass requirements box */}
+      {event.passRequirements && (
+        <div className="rounded-xl border border-amber-500/30 bg-amber-500/8 p-4 space-y-1">
+          <div className="flex items-center gap-2 text-amber-700 font-semibold text-sm">
+            <Ticket className="w-4 h-4" />
+            Pass Requirements
+          </div>
+          <p className="text-xs text-amber-800/80 leading-relaxed">{event.passRequirements}</p>
+        </div>
+      )}
 
       {/* Participation type */}
       {event.allowRemote && (
@@ -285,8 +347,17 @@ function ApplyDialog({
         <p className="text-xs text-primary font-medium">{event.coordinatorContact}</p>
       </div>
 
-      <Button onClick={handleSubmit} disabled={loading} className="w-full">
-        {loading ? 'Submitting…' : 'Submit Application'}
+      <Button onClick={() => void handleFormContinue()} disabled={loading} className="w-full">
+        {loading ? (
+          'Submitting…'
+        ) : hasFee ? (
+          <span className="inline-flex items-center gap-1.5">
+            <CreditCard className="w-4 h-4" />
+            Continue to Payment (₹{entryFee})
+          </span>
+        ) : (
+          'Submit Application'
+        )}
       </Button>
     </div>
   );
@@ -397,6 +468,12 @@ function EventDetailPanel({
                 <Wifi className="w-3 h-3" /> Remote OK
               </span>
             )}
+            {typeof event.entryFee === 'number' && event.entryFee > 0 && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold border bg-white/20 text-white border-white/30">
+                <IndianRupee className="w-3 h-3" />
+                {`₹${event.entryFee} Fee`}
+              </span>
+            )}
           </div>
           <h2 className="text-2xl md:text-3xl font-extrabold">{event.title}</h2>
           <p className="text-white/80 text-sm leading-relaxed max-w-2xl">{event.description}</p>
@@ -486,6 +563,30 @@ function EventDetailPanel({
               {myApp.performanceProofName && `Proof: ${myApp.performanceProofName} • `}
               Applied {new Date(myApp.appliedAt).toLocaleDateString('en-IN')}
             </p>
+            {myApp.paymentAmount && myApp.paymentAmount > 0 && (
+              <p className="text-xs mt-1 text-foreground">
+                Payment: <strong>₹{myApp.paymentAmount}</strong> via{' '}
+                <strong>
+                  {myApp.paymentMethod ? PAYMENT_METHOD_LABELS[myApp.paymentMethod] : 'UPI'}
+                </strong>
+                {myApp.paymentReference ? ` • Ref: ${myApp.paymentReference}` : ''} •{' '}
+                <span
+                  className={
+                    myApp.paymentStatus === 'verified'
+                      ? 'text-emerald-700 font-semibold'
+                      : myApp.paymentStatus === 'rejected'
+                      ? 'text-red-700 font-semibold'
+                      : 'text-amber-700 font-semibold'
+                  }
+                >
+                  {myApp.paymentStatus === 'verified'
+                    ? 'Payment Verified'
+                    : myApp.paymentStatus === 'rejected'
+                    ? 'Payment Issue'
+                    : 'Payment Verification Pending'}
+                </span>
+              </p>
+            )}
             {myApp.adminFeedback && (
               <p className="text-xs mt-1 p-2 rounded-lg bg-background/60 border border-border italic">
                 Faculty note: "{myApp.adminFeedback}"
@@ -501,13 +602,17 @@ function EventDetailPanel({
           <div>
             <p className="font-bold text-base">Ready to participate?</p>
             <p className="text-xs text-muted-foreground mt-0.5">
-              {event.allowRemote
+              {event.entryFee && event.entryFee > 0
+                ? `Fill in the participation form and pay the ₹${event.entryFee} fee via QR, GPay, PhonePe, or card.`
+                : event.allowRemote
                 ? 'Physical & remote participation available. Submit your application to get enrolled.'
                 : 'Submit your application to register for this event.'}
             </p>
           </div>
           <Button className="shrink-0" onClick={() => setApplyOpen(true)}>
-            Apply / Register Now
+            {event.entryFee && event.entryFee > 0
+              ? `Register & Pay ₹${event.entryFee}`
+              : 'Apply / Register Now'}
           </Button>
         </div>
       )}
@@ -639,16 +744,18 @@ function EventDetailPanel({
 function AnnouncementCard({
   event,
   hasApplied,
-  myAppStatus,
+  myApp,
   onApply,
   onViewDetail,
 }: {
   event: CampusEvent;
   hasApplied: boolean;
-  myAppStatus?: 'pending' | 'approved' | 'rejected';
+  myApp?: EventApplication;
   onApply: () => void;
   onViewDetail: () => void;
 }) {
+  const myAppStatus = myApp?.status;
+  const entryFee = typeof event.entryFee === 'number' && event.entryFee > 0 ? event.entryFee : 0;
   const gradientMap: Record<string, string> = {
     sports:   'linear-gradient(135deg, #ea580c 0%, #c2410c 100%)',
     cultural: 'linear-gradient(135deg, #7c3aed 0%, #5b21b6 100%)',
@@ -686,6 +793,12 @@ function AnnouncementCard({
               {event.allowRemote && (
                 <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full border bg-violet-500/10 text-violet-700 border-violet-500/25 flex items-center gap-1">
                   <Wifi className="w-2.5 h-2.5" /> Remote OK
+                </span>
+              )}
+              {entryFee > 0 && (
+                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full border flex items-center gap-1 bg-emerald-500/10 text-emerald-700 border-emerald-500/30">
+                  <IndianRupee className="w-2.5 h-2.5" />
+                  {`Fee: ₹${entryFee}`}
                 </span>
               )}
             </div>
@@ -731,13 +844,27 @@ function AnnouncementCard({
             ) : (
               <Clock3 className="w-4 h-4 shrink-0" />
             )}
-            <span className="font-semibold">
-              {myAppStatus === 'approved'
-                ? 'Your application was approved!'
-                : myAppStatus === 'rejected'
-                ? 'Application not selected'
-                : 'Application under review'}
-            </span>
+            <div className="space-y-0.5">
+              <span className="font-semibold block">
+                {myAppStatus === 'approved'
+                  ? 'Your application was approved!'
+                  : myAppStatus === 'rejected'
+                  ? 'Application not selected'
+                  : 'Application under review'}
+              </span>
+              {myApp?.paymentAmount && myApp.paymentAmount > 0 && (
+                <span className="text-xs opacity-90 block">
+                  Paid ₹{myApp.paymentAmount} via{' '}
+                  {myApp.paymentMethod ? PAYMENT_METHOD_LABELS[myApp.paymentMethod] : 'UPI'}
+                  {myApp.paymentReference ? ` · Ref: ${myApp.paymentReference}` : ''}
+                  {myApp.paymentStatus === 'verified'
+                    ? ' (Verified)'
+                    : myApp.paymentStatus === 'rejected'
+                    ? ' (Payment rejected)'
+                    : ' (Verification pending)'}
+                </span>
+              )}
+            </div>
           </div>
         )}
 
@@ -752,7 +879,7 @@ function AnnouncementCard({
                 style={{ background: gradient, color: '#fff', border: 'none' }}
               >
                 <ClipboardList className="w-4 h-4 mr-1.5" />
-                Apply to Participate
+                {entryFee > 0 ? `Apply & Pay ₹${entryFee}` : 'Apply to Participate'}
               </Button>
             )}
           <Button
@@ -991,7 +1118,7 @@ export default function EventsPage() {
                   key={event.id}
                   event={event}
                   hasApplied={!!myApp}
-                  myAppStatus={myApp?.status}
+                  myApp={myApp}
                   onApply={() => {
                     if (!currentUser) {
                       // Redirect unauthenticated users to sign-in

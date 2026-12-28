@@ -1,5 +1,27 @@
 [
   {
+    "title": "Cricket match",
+    "description": "",
+    "category": "other",
+    "status": "upcoming",
+    "eventDate": "2026-12-11",
+    "eventTime": "10:00 AM",
+    "venue": "Ground",
+    "coordinatorName": "Ashwani Maurya",
+    "coordinatorContact": "7310314041",
+    "passRequirements": "",
+    "additionalInfo": "",
+    "maxParticipants": 0,
+    "allowRemote": false,
+    "entryFee": 50,
+    "paymentUpiId": "ashwanimaurya7310@oksbi",
+    "paymentPayeeName": "Ashwani Maurya",
+    "paymentQrUrl": "",
+    "createdByAdminEmail": "golu@ashoka.com",
+    "id": "event_1796580383845_a5x06",
+    "createdAt": 1796580383845
+  },
+  {
     "title": "Sport",
     "description": "Collage camus program fest",
     "category": "fest",

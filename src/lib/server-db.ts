@@ -6,6 +6,7 @@ import type {
   ApplicationStatus,
   CampusEvent,
   EventApplication,
+  PaymentStatus,
 } from './events-store';
 
 const DATA_DIR = path.join(process.cwd(), 'data');
@@ -132,12 +133,27 @@ export const serverDb = {
       throw new Error('You have already applied to this event.');
     }
 
+    const eventFee = typeof event.entryFee === 'number' && event.entryFee > 0 ? event.entryFee : 0;
+    if (eventFee > 0) {
+      if (!application.paymentMethod || !application.paymentReference?.trim()) {
+        throw new Error('Payment is required for this event before submitting your application.');
+      }
+    }
+
     const id = createHash('sha256')
       .update(`${application.eventId}\0${normalizedEmail}`)
       .digest('hex');
     const created: EventApplication = {
       ...application,
       id,
+      paymentStatus:
+        eventFee > 0
+          ? application.paymentStatus === 'verified'
+            ? 'verified'
+            : 'pending_verification'
+          : 'not_required',
+      paymentAmount: eventFee,
+      ...(eventFee > 0 && !application.paidAt ? { paidAt: new Date().toISOString() } : {}),
       status: 'pending',
       appliedAt: new Date().toISOString(),
     };
@@ -152,16 +168,26 @@ export const serverDb = {
   updateEventApplication(
     id: string,
     status: ApplicationStatus,
-    adminFeedback?: string
+    adminFeedback?: string,
+    paymentStatus?: PaymentStatus
   ): EventApplication | null {
     const applications = this.getEventApplications();
     const index = applications.findIndex((application) => application.id === id);
     if (index === -1) return null;
 
+    const existing = applications[index];
+    const nextPaymentStatus =
+      paymentStatus !== undefined
+        ? paymentStatus
+        : status === 'approved' && existing.paymentStatus === 'pending_verification'
+        ? 'verified'
+        : existing.paymentStatus;
+
     applications[index] = {
-      ...applications[index],
+      ...existing,
       status,
-      ...(adminFeedback ? { adminFeedback } : { adminFeedback: '' }),
+      ...(adminFeedback !== undefined ? { adminFeedback } : {}),
+      ...(nextPaymentStatus !== undefined ? { paymentStatus: nextPaymentStatus } : {}),
     };
     fs.writeFileSync(
       EVENT_APPLICATIONS_FILE,

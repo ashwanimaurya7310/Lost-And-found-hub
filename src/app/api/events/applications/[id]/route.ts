@@ -1,10 +1,16 @@
 import { NextResponse } from 'next/server';
 import { serverDb } from '@/lib/server-db';
-import type { ApplicationStatus } from '@/lib/events-store';
+import type { ApplicationStatus, PaymentStatus } from '@/lib/events-store';
 
 export const dynamic = 'force-dynamic';
 
 const applicationStatuses: ApplicationStatus[] = ['pending', 'approved', 'rejected'];
+const paymentStatuses: PaymentStatus[] = [
+  'not_required',
+  'pending_verification',
+  'verified',
+  'rejected',
+];
 
 export async function PATCH(
   req: Request,
@@ -21,7 +27,8 @@ export async function PATCH(
     }
     if (
       !applicationStatuses.includes(body.status) ||
-      (body.adminFeedback !== undefined && typeof body.adminFeedback !== 'string')
+      (body.adminFeedback !== undefined && typeof body.adminFeedback !== 'string') ||
+      (body.paymentStatus !== undefined && !paymentStatuses.includes(body.paymentStatus))
     ) {
       return NextResponse.json(
         { success: false, error: 'Invalid application update.' },
@@ -32,7 +39,8 @@ export async function PATCH(
     const application = serverDb.updateEventApplication(
       id,
       body.status,
-      body.adminFeedback
+      body.adminFeedback,
+      body.paymentStatus
     );
     if (!application) {
       return NextResponse.json(

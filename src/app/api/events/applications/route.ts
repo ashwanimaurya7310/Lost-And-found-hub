@@ -1,7 +1,18 @@
 import { NextResponse } from 'next/server';
 import { serverDb } from '@/lib/server-db';
+import type { PaymentMethod } from '@/lib/events-store';
 
 export const dynamic = 'force-dynamic';
+
+const validPaymentMethods: PaymentMethod[] = [
+  'qr',
+  'gpay',
+  'phonepe',
+  'paytm',
+  'upi_id',
+  'card',
+  'netbanking',
+];
 
 export async function POST(req: Request) {
   try {
@@ -36,10 +47,32 @@ export async function POST(req: Request) {
     }
     if (
       ('performanceProofUrl' in body && typeof body.performanceProofUrl !== 'string') ||
-      ('performanceProofName' in body && typeof body.performanceProofName !== 'string')
+      ('performanceProofName' in body && typeof body.performanceProofName !== 'string') ||
+      ('paymentProofUrl' in body && typeof body.paymentProofUrl !== 'string') ||
+      ('paymentProofName' in body && typeof body.paymentProofName !== 'string')
     ) {
       return NextResponse.json(
-        { success: false, error: 'Invalid proof attachment.' },
+        { success: false, error: 'Invalid attachment.' },
+        { status: 400 }
+      );
+    }
+    if (
+      'paymentMethod' in body &&
+      body.paymentMethod !== undefined &&
+      !validPaymentMethods.includes(body.paymentMethod)
+    ) {
+      return NextResponse.json(
+        { success: false, error: 'Invalid payment method.' },
+        { status: 400 }
+      );
+    }
+    if (
+      'paymentReference' in body &&
+      body.paymentReference !== undefined &&
+      typeof body.paymentReference !== 'string'
+    ) {
+      return NextResponse.json(
+        { success: false, error: 'Invalid payment reference.' },
         { status: 400 }
       );
     }
@@ -58,6 +91,15 @@ export async function POST(req: Request) {
       ...(body.performanceProofName
         ? { performanceProofName: body.performanceProofName }
         : {}),
+      ...(body.paymentMethod ? { paymentMethod: body.paymentMethod } : {}),
+      ...(typeof body.paymentReference === 'string' && body.paymentReference.trim()
+        ? { paymentReference: body.paymentReference.trim() }
+        : {}),
+      ...(typeof body.paymentAmount === 'number' && Number.isFinite(body.paymentAmount)
+        ? { paymentAmount: body.paymentAmount }
+        : {}),
+      ...(body.paymentProofUrl ? { paymentProofUrl: body.paymentProofUrl } : {}),
+      ...(body.paymentProofName ? { paymentProofName: body.paymentProofName } : {}),
     });
     return NextResponse.json({ success: true, application }, { status: 201 });
   } catch (error) {
@@ -65,6 +107,15 @@ export async function POST(req: Request) {
       return NextResponse.json(
         { success: false, error: error.message },
         { status: 409 }
+      );
+    }
+    if (
+      error instanceof Error &&
+      error.message === 'Payment is required for this event before submitting your application.'
+    ) {
+      return NextResponse.json(
+        { success: false, error: error.message },
+        { status: 400 }
       );
     }
     if (

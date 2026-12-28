@@ -70,6 +70,9 @@ import {
   CheckCircle2,
   XCircle,
   Users,
+  IndianRupee,
+  QrCode,
+  Upload,
 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import {
@@ -78,7 +81,15 @@ import {
   type EventCategory,
   type EventStatus,
   type EventApplication,
+  type ApplicationStatus,
+  type PaymentStatus,
 } from '@/lib/events-store';
+import {
+  DEFAULT_PAYMENT_PAYEE_NAME,
+  DEFAULT_PAYMENT_QR_IMAGE,
+  DEFAULT_PAYMENT_UPI_ID,
+  PAYMENT_METHOD_LABELS,
+} from '@/components/event-payment-panel';
 import { Input } from '@/components/ui/input';
 
 export default function AdminDashboard() {
@@ -113,6 +124,7 @@ export default function AdminDashboard() {
 
   // ─── Event management state ───
   const [showEventForm, setShowEventForm] = useState(false);
+  const [isPaidEvent, setIsPaidEvent] = useState(false);
   const [eventFormData, setEventFormData] = useState({
     title: '',
     description: '',
@@ -127,6 +139,10 @@ export default function AdminDashboard() {
     additionalInfo: '',
     maxParticipants: 0,
     allowRemote: false,
+    entryFee: 0,
+    paymentUpiId: DEFAULT_PAYMENT_UPI_ID,
+    paymentPayeeName: DEFAULT_PAYMENT_PAYEE_NAME,
+    paymentQrUrl: '',
   });
   const [editingEventId, setEditingEventId] = useState<string | null>(null);
   const [expandedEventId, setExpandedEventId] = useState<string | null>(null);
@@ -230,11 +246,16 @@ export default function AdminDashboard() {
 
   // ─── Event form helpers ───
   const resetEventForm = () => {
+    setIsPaidEvent(false);
     setEventFormData({
       title: '', description: '', category: 'sports', status: 'upcoming',
       eventDate: '', eventTime: '', venue: '', coordinatorName: '',
       coordinatorContact: '', passRequirements: '', additionalInfo: '',
       maxParticipants: 0, allowRemote: false,
+      entryFee: 0,
+      paymentUpiId: DEFAULT_PAYMENT_UPI_ID,
+      paymentPayeeName: DEFAULT_PAYMENT_PAYEE_NAME,
+      paymentQrUrl: '',
     });
     setEditingEventId(null);
   };
@@ -245,12 +266,22 @@ export default function AdminDashboard() {
       toast({ title: 'Missing fields', description: 'Title, date and venue are required.', variant: 'destructive' });
       return;
     }
+    const finalFee = isPaidEvent ? eventFormData.entryFee : 0;
+    if (isPaidEvent && (!Number.isFinite(finalFee) || finalFee <= 0)) {
+      toast({
+        title: 'Enter a valid fee amount',
+        description: 'Please enter a payment amount greater than ₹0, or switch to Free Event.',
+        variant: 'destructive',
+      });
+      return;
+    }
+    const payload = { ...eventFormData, entryFee: finalFee };
     try {
       if (editingEventId) {
-        await updateEvent(editingEventId, eventFormData);
+        await updateEvent(editingEventId, payload);
         toast({ title: '✅ Event Updated', description: `"${eventFormData.title}" has been updated and students will see the changes.` });
       } else {
-        await addEvent({ ...eventFormData, createdByAdminEmail: adminUser?.email || 'admin' });
+        await addEvent({ ...payload, createdByAdminEmail: adminUser?.email || 'admin' });
         toast({ title: '🎉 Event Announced!', description: `"${eventFormData.title}" is now live and visible to all students.` });
       }
       resetEventForm();
@@ -265,6 +296,8 @@ export default function AdminDashboard() {
   };
 
   const handleEditEvent = (ev: CampusEvent) => {
+    const existingFee = typeof ev.entryFee === 'number' && ev.entryFee > 0 ? ev.entryFee : 0;
+    setIsPaidEvent(existingFee > 0);
     setEventFormData({
       title: ev.title, description: ev.description, category: ev.category,
       status: ev.status, eventDate: ev.eventDate, eventTime: ev.eventTime,
@@ -272,9 +305,27 @@ export default function AdminDashboard() {
       coordinatorContact: ev.coordinatorContact, passRequirements: ev.passRequirements,
       additionalInfo: ev.additionalInfo, maxParticipants: ev.maxParticipants,
       allowRemote: ev.allowRemote,
+      entryFee: existingFee,
+      paymentUpiId: ev.paymentUpiId || DEFAULT_PAYMENT_UPI_ID,
+      paymentPayeeName: ev.paymentPayeeName || DEFAULT_PAYMENT_PAYEE_NAME,
+      paymentQrUrl: ev.paymentQrUrl ?? '',
     });
     setEditingEventId(ev.id);
     setShowEventForm(true);
+  };
+
+  const handleQrFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      toast({ title: 'QR file too large', description: 'Max image size is 5 MB.', variant: 'destructive' });
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      setEventFormData((prev) => ({ ...prev, paymentQrUrl: (ev.target?.result as string) || '' }));
+    };
+    reader.readAsDataURL(file);
   };
 
   const handleDeleteEvent = async (ev: CampusEvent) => {
@@ -291,12 +342,27 @@ export default function AdminDashboard() {
     }
   };
 
-  const handleAppAction = async (appId: string, status: 'approved' | 'rejected') => {
+  const handleAppAction = async (
+    appId: string,
+    status: ApplicationStatus,
+    paymentStatus?: PaymentStatus
+  ) => {
     const feedback = appFeedback[appId] || undefined;
     try {
-      await updateApplicationStatus(appId, status, feedback);
+      await updateApplicationStatus(appId, status, feedback, paymentStatus);
       setAppFeedback((prev) => { const n = { ...prev }; delete n[appId]; return n; });
-      toast({ title: status === 'approved' ? '✅ Application Approved' : '❌ Application Rejected', description: 'Feedback sent to the student.' });
+      toast({
+        title:
+          paymentStatus === 'verified' && status === 'pending'
+            ? '✅ Payment Verified'
+            : status === 'approved'
+            ? '✅ Application Approved'
+            : '❌ Application Rejected',
+        description:
+          paymentStatus === 'verified' && status === 'pending'
+            ? 'Student payment receipt marked as verified.'
+            : 'Feedback sent to the student.',
+      });
     } catch (error) {
       toast({
         title: 'Application update failed',
@@ -1078,6 +1144,147 @@ export default function AdminDashboard() {
                     </label>
                   </div>
 
+                  {/* Prominent Payment / Entry Fee Option */}
+                  <div className="rounded-xl border border-border bg-muted/20 p-4 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <p className="text-sm font-semibold flex items-center gap-1.5">
+                          <IndianRupee className="h-4 w-4 text-emerald-600" />
+                          Event / Sport Registration Fee
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          Choose whether this event is free or requires students to pay a fee after filling out the form.
+                        </p>
+                      </div>
+                      <div className="inline-flex rounded-lg border bg-background p-1 gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsPaidEvent(false);
+                            setEventFormData({ ...eventFormData, entryFee: 0 });
+                          }}
+                          className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
+                            !isPaidEvent
+                              ? 'bg-primary text-primary-foreground shadow-sm'
+                              : 'text-muted-foreground hover:text-foreground'
+                          }`}
+                        >
+                          Free Event
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setIsPaidEvent(true)}
+                          className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
+                            isPaidEvent
+                              ? 'bg-emerald-600 text-white shadow-sm'
+                              : 'text-muted-foreground hover:text-foreground'
+                          }`}
+                        >
+                          Paid Event (Set Fee)
+                        </button>
+                      </div>
+                    </div>
+
+                    {isPaidEvent && (
+                      <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-4 space-y-4">
+                        <div className="grid gap-4 md:grid-cols-2">
+                          <label className="space-y-1.5 text-sm font-medium">
+                            Payment Amount (₹) *
+                            <div className="relative">
+                              <IndianRupee className="h-4 w-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
+                              <Input
+                                type="number"
+                                min="1"
+                                step="1"
+                                required={isPaidEvent}
+                                value={eventFormData.entryFee > 0 ? eventFormData.entryFee : ''}
+                                onChange={(e) =>
+                                  setEventFormData({
+                                    ...eventFormData,
+                                    entryFee: Math.max(0, Number(e.target.value) || 0),
+                                  })
+                                }
+                                placeholder="Enter fee amount (e.g. 100)"
+                                className="pl-9 bg-background"
+                              />
+                            </div>
+                            <div className="flex flex-wrap gap-1.5 pt-1">
+                              {[50, 100, 200, 500].map((preset) => (
+                                <button
+                                  key={preset}
+                                  type="button"
+                                  onClick={() => setEventFormData({ ...eventFormData, entryFee: preset })}
+                                  className={`px-2.5 py-0.5 rounded-full border text-xs font-medium transition-colors ${
+                                    eventFormData.entryFee === preset
+                                      ? 'border-emerald-600 bg-emerald-600 text-white'
+                                      : 'bg-background text-muted-foreground hover:border-emerald-500'
+                                  }`}
+                                >
+                                  ₹{preset}
+                                </button>
+                              ))}
+                            </div>
+                          </label>
+
+                          <label className="space-y-1.5 text-sm font-medium">
+                            Payee Display Name
+                            <Input
+                              value={eventFormData.paymentPayeeName}
+                              onChange={(e) => setEventFormData({ ...eventFormData, paymentPayeeName: e.target.value })}
+                              placeholder="e.g. Ashwani Maurya"
+                              className="bg-background"
+                            />
+                          </label>
+                        </div>
+
+                        <div className="grid gap-4 md:grid-cols-2 items-start">
+                          <label className="space-y-1.5 text-sm font-medium">
+                            College / Coordinator UPI ID
+                            <Input
+                              value={eventFormData.paymentUpiId}
+                              onChange={(e) => setEventFormData({ ...eventFormData, paymentUpiId: e.target.value })}
+                              placeholder="e.g. ashwanimaurya7310@oksbi"
+                              className="bg-background font-mono text-xs"
+                            />
+                          </label>
+
+                          <div className="space-y-1.5">
+                            <span className="text-sm font-medium block">
+                              Payment QR Code <span className="text-xs font-normal text-muted-foreground">(defaults to saved GPay QR)</span>
+                            </span>
+                            <div className="flex flex-wrap items-center gap-3">
+                              <img
+                                src={eventFormData.paymentQrUrl || DEFAULT_PAYMENT_QR_IMAGE}
+                                alt="Active Payment QR"
+                                className="h-16 w-16 rounded-lg border bg-white object-contain p-1 shadow-sm"
+                              />
+                              <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-dashed border-border bg-background px-3 py-2 text-xs font-medium hover:border-primary">
+                                <Upload className="h-3.5 w-3.5" />
+                                {eventFormData.paymentQrUrl ? 'Replace QR' : 'Upload Custom QR'}
+                                <input
+                                  type="file"
+                                  accept="image/*"
+                                  className="hidden"
+                                  onChange={handleQrFileChange}
+                                />
+                              </label>
+                              {eventFormData.paymentQrUrl && (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => setEventFormData({ ...eventFormData, paymentQrUrl: '' })}
+                                >
+                                  Reset QR
+                                </Button>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
                   <div className="flex justify-end gap-2 border-t pt-4">
                     <Button
                       type="button"
@@ -1129,6 +1336,15 @@ export default function AdminDashboard() {
                               <Users className="mr-1 h-3 w-3" />
                               {eventApplications.length} application{eventApplications.length === 1 ? '' : 's'}
                             </Badge>
+                            {typeof event.entryFee === 'number' && event.entryFee > 0 && (
+                              <Badge
+                                variant="outline"
+                                className="border-emerald-500/40 bg-emerald-500/10 text-emerald-700"
+                              >
+                                <IndianRupee className="mr-0.5 h-3 w-3" />
+                                {`₹${event.entryFee} Fee`}
+                              </Badge>
+                            )}
                           </div>
                         </div>
                         <div className="flex flex-wrap gap-2">
@@ -1190,6 +1406,70 @@ export default function AdminDashboard() {
                                   </Badge>
                                 </div>
                                 <p className="mt-3 whitespace-pre-wrap text-sm">{application.statement}</p>
+                                {application.paymentAmount && application.paymentAmount > 0 && (
+                                  <div className="mt-3 rounded-lg border border-emerald-500/25 bg-emerald-500/5 p-3 text-xs space-y-1">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                      <span className="font-semibold text-emerald-800 flex items-center gap-1.5">
+                                        <QrCode className="h-3.5 w-3.5" />
+                                        Fee Paid: ₹{application.paymentAmount} via{' '}
+                                        {application.paymentMethod
+                                          ? PAYMENT_METHOD_LABELS[application.paymentMethod]
+                                          : 'UPI'}
+                                      </span>
+                                      <Badge
+                                        variant={
+                                          application.paymentStatus === 'verified'
+                                            ? 'default'
+                                            : application.paymentStatus === 'rejected'
+                                            ? 'destructive'
+                                            : 'outline'
+                                        }
+                                        className="text-[11px]"
+                                      >
+                                        {application.paymentStatus === 'verified'
+                                          ? 'Payment Verified'
+                                          : application.paymentStatus === 'rejected'
+                                          ? 'Payment Rejected'
+                                          : 'Verification Pending'}
+                                      </Badge>
+                                    </div>
+                                    <p className="text-muted-foreground font-mono">
+                                      Ref / UTR: {application.paymentReference || 'N/A'}
+                                      {application.paidAt
+                                        ? ` · ${new Date(application.paidAt).toLocaleString('en-IN')}`
+                                        : ''}
+                                    </p>
+                                    <div className="flex flex-wrap items-center gap-3 pt-1">
+                                      {application.paymentProofName && application.paymentProofUrl && (
+                                        <a
+                                          href={application.paymentProofUrl}
+                                          download={application.paymentProofName}
+                                          className="inline-flex items-center gap-1 text-primary underline"
+                                        >
+                                          <FileText className="h-3.5 w-3.5" />
+                                          Receipt: {application.paymentProofName}
+                                        </a>
+                                      )}
+                                      {application.paymentStatus === 'pending_verification' && (
+                                        <Button
+                                          size="sm"
+                                          variant="outline"
+                                          className="h-7 text-xs"
+                                          onClick={() =>
+                                            void handleAppAction(
+                                              application.id,
+                                              application.status,
+                                              'verified'
+                                            )
+                                          }
+                                        >
+                                          <CheckCircle2 className="mr-1 h-3.5 w-3.5 text-emerald-600" />
+                                          Verify Payment
+                                        </Button>
+                                      )}
+                                    </div>
+                                  </div>
+                                )}
                                 {application.performanceProofName && (
                                   <a
                                     href={application.performanceProofUrl}

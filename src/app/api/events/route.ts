@@ -51,6 +51,9 @@ export async function POST(req: Request) {
       );
     }
 
+    const rawFee = Number(body.entryFee);
+    const entryFee = Number.isFinite(rawFee) && rawFee > 0 ? Math.round(rawFee * 100) / 100 : 0;
+
     const event = serverDb.addEvent({
       title: body.title.trim(),
       description: typeof body.description === 'string' ? body.description.trim() : '',
@@ -70,6 +73,11 @@ export async function POST(req: Request) {
           ? body.maxParticipants
           : 0,
       allowRemote: body.allowRemote === true,
+      entryFee,
+      paymentUpiId: typeof body.paymentUpiId === 'string' ? body.paymentUpiId.trim() : '',
+      paymentPayeeName:
+        typeof body.paymentPayeeName === 'string' ? body.paymentPayeeName.trim() : '',
+      paymentQrUrl: typeof body.paymentQrUrl === 'string' ? body.paymentQrUrl : '',
       createdByAdminEmail:
         typeof body.createdByAdminEmail === 'string' ? body.createdByAdminEmail : '',
     });

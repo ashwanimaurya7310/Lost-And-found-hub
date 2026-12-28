@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useItems, authStore } from '@/lib/items-store';
 import { useEventsStore } from '@/lib/events-store';
+import { PAYMENT_METHOD_LABELS } from '@/components/event-payment-panel';
 import type { Item } from '@/lib/types';
 import {
   Card,
@@ -70,7 +71,7 @@ export default function UserDashboard() {
     isLoaded,
   } = useItems();
 
-  const { applications: allEventApps } = useEventsStore();
+  const { events: allEvents, applications: allEventApps } = useEventsStore();
 
   const myEventApps = currentUser
     ? allEventApps.filter((a) => a.studentEmail === currentUser.email)
@@ -575,7 +576,9 @@ export default function UserDashboard() {
                 </div>
               ) : (
                 <div className="space-y-3">
-                  {myEventApps.map((app) => (
+                  {myEventApps.map((app) => {
+                    const matchedEvent = allEvents.find((ev) => ev.id === app.eventId);
+                    return (
                     <div
                       key={app.id}
                       className={`rounded-xl border p-4 space-y-2 ${
@@ -604,9 +607,25 @@ export default function UserDashboard() {
                             <Badge variant="outline" className="text-xs">
                               {app.participationType === 'remote' ? <><Wifi className="w-2.5 h-2.5 inline mr-1" />Remote</> : '🏟️ Physical'}
                             </Badge>
+                            {app.paymentAmount && app.paymentAmount > 0 && (
+                              <Badge variant="outline" className="text-xs border-emerald-500/30 bg-emerald-500/10 text-emerald-700">
+                                ₹{app.paymentAmount} ·{' '}
+                                {app.paymentStatus === 'verified'
+                                  ? 'Payment Verified'
+                                  : app.paymentStatus === 'rejected'
+                                  ? 'Payment Issue'
+                                  : 'Payment Submitted'}
+                              </Badge>
+                            )}
                           </div>
-                          <p className="font-semibold text-sm">{app.eventId}</p>
+                          <p className="font-semibold text-sm">{matchedEvent?.title || app.eventId}</p>
                           <p className="text-xs text-muted-foreground line-clamp-2">{app.statement}</p>
+                          {app.paymentAmount && app.paymentAmount > 0 && (
+                            <p className="text-[11px] text-muted-foreground font-mono">
+                              Paid via {app.paymentMethod ? PAYMENT_METHOD_LABELS[app.paymentMethod] : 'UPI'}
+                              {app.paymentReference ? ` · Ref: ${app.paymentReference}` : ''}
+                            </p>
+                          )}
                         </div>
                         <div className="text-right shrink-0 space-y-1">
                           <p className="text-xs text-muted-foreground">
@@ -634,7 +653,8 @@ export default function UserDashboard() {
                         </Button>
                       </div>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </CardContent>

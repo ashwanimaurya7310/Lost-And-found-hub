@@ -23,6 +23,9 @@ const textFields = [
   'coordinatorContact',
   'passRequirements',
   'additionalInfo',
+  'paymentUpiId',
+  'paymentPayeeName',
+  'paymentQrUrl',
 ] as const;
 
 export async function PATCH(
@@ -48,10 +51,25 @@ export async function PATCH(
             { status: 400 }
           );
         }
-        updates[field] = field === 'title' || field === 'venue'
-          ? body[field].trim()
-          : body[field];
+        updates[field] =
+          field === 'title' ||
+          field === 'venue' ||
+          field === 'paymentUpiId' ||
+          field === 'paymentPayeeName'
+            ? body[field].trim()
+            : body[field];
       }
+    }
+
+    if ('entryFee' in body) {
+      const fee = Number(body.entryFee);
+      if (!Number.isFinite(fee) || fee < 0) {
+        return NextResponse.json(
+          { success: false, error: 'Invalid entry fee.' },
+          { status: 400 }
+        );
+      }
+      updates.entryFee = Math.round(fee * 100) / 100;
     }
 
     if ('category' in body) {

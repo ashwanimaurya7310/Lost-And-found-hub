@@ -28,11 +28,30 @@ export interface CampusEvent {
   imageUrl?: string;
   maxParticipants: number;
   allowRemote: boolean;
+  entryFee?: number;
+  paymentUpiId?: string;
+  paymentPayeeName?: string;
+  paymentQrUrl?: string;
   createdAt: number;
   createdByAdminEmail: string;
 }
 
 export type ApplicationStatus = 'pending' | 'approved' | 'rejected';
+
+export type PaymentStatus =
+  | 'not_required'
+  | 'pending_verification'
+  | 'verified'
+  | 'rejected';
+
+export type PaymentMethod =
+  | 'qr'
+  | 'gpay'
+  | 'phonepe'
+  | 'paytm'
+  | 'upi_id'
+  | 'card'
+  | 'netbanking';
 
 export interface EventApplication {
   id: string;
@@ -45,6 +64,13 @@ export interface EventApplication {
   statement: string;
   performanceProofUrl?: string;
   performanceProofName?: string;
+  paymentStatus?: PaymentStatus;
+  paymentMethod?: PaymentMethod;
+  paymentAmount?: number;
+  paymentReference?: string;
+  paymentProofUrl?: string;
+  paymentProofName?: string;
+  paidAt?: string;
   status: ApplicationStatus;
   appliedAt: string;
   adminFeedback?: string;
@@ -213,12 +239,17 @@ export function useEventsStore() {
   );
 
   const updateApplicationStatus = useCallback(
-    async (id: string, status: ApplicationStatus, adminFeedback?: string) => {
+    async (
+      id: string,
+      status: ApplicationStatus,
+      adminFeedback?: string,
+      paymentStatus?: PaymentStatus
+    ) => {
       const result = await requestJson<{ application: EventApplication }>(
         `/api/events/applications/${id}`,
         {
           method: 'PATCH',
-          body: JSON.stringify({ status, adminFeedback }),
+          body: JSON.stringify({ status, adminFeedback, paymentStatus }),
         }
       );
       setApplications((current) =>
