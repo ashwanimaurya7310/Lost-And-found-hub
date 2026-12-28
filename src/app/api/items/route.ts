@@ -1,11 +1,12 @@
 import { NextResponse } from 'next/server';
-import { addFirestoreItem, getFirestoreItems } from '@/lib/firestore-items';
 import type { Item } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET() {
   try {
+    const { getFirestoreItems } = await import('@/lib/firestore-items');
+
     const items = await getFirestoreItems();
 
     return NextResponse.json({
@@ -65,6 +66,8 @@ export async function POST(req: Request) {
       reporterContact:
         body.reporterContact || '',
     };
+
+    const { addFirestoreItem } = await import('@/lib/firestore-items');
 
     const saved = await addFirestoreItem(newItem);
 
